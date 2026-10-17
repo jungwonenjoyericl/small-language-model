@@ -1,2 +1,13 @@
+# Generated Python bytecode caches.
 __pycache__/
+# Local environment; dependencies are recreated from requirements.txt.
 .venv/
+
+
+# Data samples for public repository
+data/processed/*
+data/raw/*
+
+!data/processed/TinyShakespeare_train.npy
+!data/processed/TinyShakespeare_val.npy
+!data/raw/TinyShakespeare.txt

@@ -1,4 +1,6 @@
+# Tensor operations, neural network layers, and gradient-based optimization.
 torch
+# Dataset loading, including the TinyStories download from Hugging Face.
 datasets
+# Numeric storage and memory-mapped .npy arrays for token IDs.
 numpy
-pathlib
