@@ -1,9 +1,10 @@
 
-"""Prepare the selected text dataset without starting model training.
+"""Prepare the selected dataset and exercise embeddings without model training.
 
 Run from the project root. This script collects a vocabulary, counts characters,
-and overwrites the selected dataset's encoded splits. These operations also run
-on import because there is currently no main guard.
+and overwrites its encoded splits, then computes token-plus-position embeddings
+for every training batch. These operations also run on import because there is
+currently no main guard.
 """
 from tokenizer import Tokenizer
 from data_loader import Data_Loader
@@ -13,7 +14,7 @@ tokenizer = Tokenizer()
 data_pipeline = Data_Loader()
 
 #file_path = "data/raw/TinyStories.txt"
-# The final assignment selects the smaller development dataset.
+# Select the smaller dataset for development runs.
 file_path = "data/raw/TinyShakespeare.txt"
 total_characters : int = 0
 
@@ -35,6 +36,8 @@ vocab_size : int = len(tokenizer.unique_characters)
 
 model = Model(vocab_size=vocab_size)
 
+# Exercise embedding on all training batches using the configured stride.
+# Results are discarded; no loss, parameter updates, or validation run occurs.
 for input_batch, target_batch in data_pipeline.iter_batches(train_path):
     model.embed(input_batch)
-    
+

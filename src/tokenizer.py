@@ -14,10 +14,10 @@ class Tokenizer:
         self.unique_characters : set[str] = set()
 
     def collect_characters(self, text : str) -> None:
-        """Merge a text chunk's characters into set, deduplicated storage.
+        """Merge a text chunk's characters into a deduplicated set.
 
         Whitespace is included. This updates character storage only; call
-        build_vocab after the last chunk to create the ID mappings.
+        build_vocab after the last chunk to sort characters and assign IDs.
         """
         self.unique_characters.update(text)
 

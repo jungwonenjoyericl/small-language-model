@@ -3,27 +3,41 @@
 Constants
 ---------
 CHUNK_SIZE : int
-    Number of text characters read at a time during preprocessing.
+    Positive maximum number of text characters per file read, not bytes or
+    training examples. Larger chunks use more temporary preprocessing memory.
 
 TRAIN_RATIO : float
-    Fraction of the available text used for the training dataset.
-    The remaining fraction is used for validation.
+    Fraction of source characters assigned to training, strictly between zero
+    and one. The remainder is validation; both splits must contain data.
 
 SEQUENCE_STRIDE : int
-    Number of tokens between the starting positions of consecutive
-    training sequences.
+    Positive number of tokens between consecutive sequence starts in either
+    split. Smaller than SEQUENCE_LENGTH gives overlapping inputs; equal gives
+    adjacent inputs; larger leaves gaps between inputs. Targets always shift
+    by one token regardless of stride. Larger strides produce fewer examples.
 
-TOKEN_STORAGE_DTYPE : numpy.dtype
-    NumPy integer type used when storing token IDs.
+TOKEN_STORAGE_DTYPE : NumPy integer scalar type
+    Storage type for token IDs in .npy files. It must represent every vocabulary
+    ID. np.int64 uses eight bytes per ID; batch tensors use torch.long regardless
+    of the storage type. Changing this setting requires regenerating token files.
 
 BATCH_SIZE : int
-    Number of training examples processed in each batch.
+    Positive maximum number of examples per batch. The final batch may be smaller.
 
 SEQUENCE_LENGTH : int
-    Number of input tokens contained in each training example.
+    Positive number of input tokens per example. Forming inputs and targets
+    requires one extra source token. Also the model's default position-table
+    capacity; shorter sequences fit, but longer inputs exceed that table.
 
 EMBEDDING_DIM : int
-    Number of dimensions in the learned embedding vector for each token.
+    Positive vector width shared by token and position embeddings. Matching
+    widths allow their vectors to be added without changing the output shape.
+
+HEAD_DIM : int
+    Positive output width of each key, query, and value projection for the
+    attention prototype. This is the number of features per head, not the number
+    of heads. With Linear(EMBEDDING_DIM, HEAD_DIM), it can differ from the embedding
+    width. Attention computation is not yet implemented or used by main.py.
 """
 
 import numpy as np
@@ -37,4 +51,5 @@ TOKEN_STORAGE_DTYPE = np.int64
 BATCH_SIZE : int = 64
 SEQUENCE_LENGTH : int = 128
 EMBEDDING_DIM : int = 32
+HEAD_DIM : int = 16
 

@@ -58,7 +58,8 @@ class Data_Loader:
 
         Returns:
             Training and validation pathlib.Path objects, in that order. Each
-            file stores a one-dimensional int64 array in original text order.
+            file stores a one-dimensional array in original text order using
+            TOKEN_STORAGE_DTYPE from config.
 
         Raises:
             ValueError: A split is empty or the written counts do not match the
@@ -72,8 +73,7 @@ class Data_Loader:
         """
 
         # total_characters is a character count from the first pass, not a byte count.
-        # One character produces one ID. Both variables below are split lengths,
-        # despite their index-oriented names.
+        # One character produces one ID; both counts below are split lengths.
         train_count : int = int(total_characters * train_ratio)
         val_count : int = total_characters - train_count
 
@@ -87,7 +87,8 @@ class Data_Loader:
         val_path = source.parent.parent / "processed" / f"{source.stem}_val.npy"
 
         # Allocate .npy arrays on disk and fill slices without assembling the full
-        # dataset in RAM. Each int64 ID uses eight bytes; w+ replaces prior output.
+        # dataset in RAM. TOKEN_STORAGE_DTYPE determines bytes per ID;
+        # w+ replaces prior output files.
         train_ids = np.lib.format.open_memmap(
             train_path, mode="w+", dtype=TOKEN_STORAGE_DTYPE, shape=(train_count,)
         )
@@ -135,7 +136,7 @@ class Data_Loader:
 
 
     def iter_batches(self, file_path : str, sequence_length : int = SEQUENCE_LENGTH, batch_size : int = BATCH_SIZE) -> Iterator[tuple[torch.Tensor, torch.Tensor]]:
-        """Yield overlapping next-token examples from one saved dataset split.
+        """Yield next-token examples at a configured stride from one saved split.
 
         Args:
             file_path: Path to a one-dimensional integer .npy array of token IDs.
@@ -151,8 +152,11 @@ class Data_Loader:
         Raises:
             ValueError: sequence_length or batch_size is not positive.
 
-        Windows advance by one token in source order, without shuffling. The
-        file is memory-mapped, while each batch is copied into new tensors.
+        Starts advance by SEQUENCE_STRIDE tokens in source order without
+        shuffling. This config value must be positive; it is not validated here.
+        Inputs overlap only when the stride is smaller than sequence_length.
+        Targets always shift one token ahead, independently of stride. The file
+        is memory-mapped, while each batch is copied into new tensors.
         """
 
         # Positive sizes ensure nonempty sequences and forward progress.
@@ -183,7 +187,8 @@ class Data_Loader:
                 input_rows.append(input_sequence)
                 output_rows.append(target_sequence)
 
-                # SEQUENCE_STRIDE intentionally creates overlapping context windows.
+                # Advance the next sequence start independently of the +1 target
+                # offset. Larger strides produce fewer examples per file pass.
                 current_index += SEQUENCE_STRIDE
 
             inputs = self.token_ids_to_tensor(input_rows)
