@@ -1,66 +1,66 @@
-# Arkitektur och läranteckningar
+# Architecture and Learning Notes
 
-## 1. Arkitekturen på en minut
+## 1. Architecture in one minute
 
 ```text
 TinyShakespeare.txt
-  → räkna tecken och bygg vokabulär
-  → koda texten och skriv train/validation som .npy
-  → bygg X och Y i batchar från train-filen
-  → slå upp och addera token- och positionsvektorer för X
-  → [B, T, C] med embeddings, som sedan kastas
+  → count characters and build the vocabulary
+  → encode the text and write the training and validation splits as .npy files
+  → build batches of X and Y from the training file
+  → look up and add token and position vectors for X
+  → produce embeddings of shape [B, T, C] and discard them
 ```
 
-| Fil | Ansvar |
+| File | Responsibility |
 | --- | --- |
-| [main.py](src/main.py) | Väljer TinyShakespeare, kör förbehandlingen och anropar `Model.embed()` för varje train-batch. |
-| [tokenizer.py](src/tokenizer.py) | Samlar tecken, bygger vokabulären och översätter mellan text och token-ID:n. |
-| [data_loader.py](src/data_loader.py) | Läser text i block, skriver de två delmängderna och bygger batchar med nästa tecken som facit. |
-| [model.py](src/model.py) | Skapar embeddingtabellerna och adderar deras uppslagna vektorer. Här finns även stubbar för attention och träning. |
-| [config.py](src/config.py) | Samlar standardvärden för förbehandling, batchar och modellens dimensioner. |
+| [main.py](src/main.py) | Selects TinyShakespeare, runs preprocessing, and calls `Model.embed()` for each training batch. |
+| [tokenizer.py](src/tokenizer.py) | Collects characters, builds the vocabulary, and converts between text and token IDs. |
+| [data_loader.py](src/data_loader.py) | Reads text in chunks, writes both splits, and builds batches with the next character as the target. |
+| [model.py](src/model.py) | Creates the embedding tables and adds vectors looked up from them. It also contains stubs for attention and training. |
+| [config.py](src/config.py) | Holds defaults for preprocessing, batching, and model dimensions. |
 
-## 2. Så fungerar det som redan är byggt
+## 2. How the current code works
 
-### Från tecken till sparade token-ID:n
+### From characters to stored token IDs
 
-`main.py` läser UTF-8-texten i block om högst 10 000 tecken. Första passet räknar tecknen och samlar alla unika tecken, inklusive blanksteg och radbrytningar. `build_vocab()` sorterar dem och numrerar dem från 0. `stoi` slår upp ett teckens ID och `itos` översätter tillbaka. Varje tecken ger ett ID.
+`main.py` reads UTF-8 text in chunks of up to 10,000 characters. The first pass counts characters and collects every distinct character, including spaces and newlines. `build_vocab()` sorts them and assigns IDs starting at 0. `stoi` maps a character to its ID, and `itos` maps the ID back to its character. Each character produces one ID.
 
-I andra passet kodar `preprocess()` hela texten med samma vokabulär. De första 90 procenten av tecknen (avrundat nedåt) blir train och resten blir validation, i källans ordning. Resultatet hamnar i `data/processed/` som `TinyShakespeare_train.npy` och `TinyShakespeare_val.npy`. Train är underlaget för framtida viktuppdateringar och validation är till för att mäta hur modellen fungerar på den undanhållna delen. I dag läser `main.py` bara train-batcharna efter att båda filerna skrivits.
+On the second pass, `preprocess()` encodes the whole text with the same vocabulary. The first 90 percent of the characters (rounded down) go into the training split, and the rest go into validation. Both preserve source order. The files are `TinyShakespeare_train.npy` and `TinyShakespeare_val.npy` under `data/processed/`. The training data is for future weight updates, and validation will measure performance on the held-out portion. Today, `main.py` writes both files and then reads batches only from the training split.
 
-`.npy` lagrar varje del som en endimensionell NumPy-array av `np.int64`. `open_memmap()` låter förbehandlingen fylla filerna blockvis. När `iter_batches()` öppnar en fil med `mmap_mode="r"` hämtar operativsystemet filsidor vid behov och koden kopierar den aktuella batchen till CPU-tensorer. Hela arrayen behöver därför aldrig läsas in på en gång. Återanvändning mellan körningar kräver samma vokabulär. `main.py` sparar ingen vokabulär och skriver över båda `.npy`-filerna vid varje körning. Det sker även vid import eftersom skriptet saknar en `__main__`-guard.
+Each `.npy` file stores a one-dimensional NumPy array of `np.int64` IDs. `open_memmap()` lets preprocessing fill the files in chunks. When `iter_batches()` opens a file with `mmap_mode="r"`, the operating system loads file pages as needed, and the code copies the current batch into CPU tensors. The whole array can stay on disk. Reusing the files across runs requires the same vocabulary. `main.py` overwrites both `.npy` files on every run and keeps the vocabulary in memory. Importing it also triggers the pipeline because it has no `__main__` guard.
 
-### X, Y, stride och batchar
+### X, Y, stride, and batches
 
-Tänk dig texten `ABCDEF`, sekvenslängd 3, stride 2 och batch size 2. Tabellen visar tecknen för läsbarhet. Koden använder deras heltals-ID:n.
+Take the text `ABCDEF`, a sequence length of 3, a stride of 2, and a batch size of 2. The table shows characters for readability. The code uses their integer IDs.
 
-| Startindex | X (indata) | Y (facit) |
+| Start index | X (input) | Y (target) |
 | --- | --- | --- |
 | 0 | A B C | B C D |
 | 2 | C D E | D E F |
 
-Sekvenslängden ger tre kolumner per rad. Stride flyttar nästa rads start två steg i texten. Batch size samlar upp till två rader i samma batch. I varje kolumn är Y tecknet direkt efter X i källtexten. Därför behövs fyra källtecken för att skapa ett exempel med tre kolumner.
+Sequence length gives each row three columns. Stride moves the next row's start two places forward in the text. Batch size groups up to two rows into one batch. In each column, Y is the character immediately after X in the source text. An example with three columns therefore needs four source characters.
 
-I repot är `SEQUENCE_LENGTH = 128`, `SEQUENCE_STRIDE = 128` och `BATCH_SIZE = 64`. Både X och Y har formen `[B, T]`, där B är antal sekvenser (upp till 64) och T är antal positioner per sekvens (128). `embed(X)` ger `[B, T, C]`, där C är `EMBEDDING_DIM = 32`, alltså 32 värden per position. En full batch går från `[64, 128]` till `[64, 128, 32]`. Sista batchen kan ha färre rader.
+The repository defaults are `SEQUENCE_LENGTH = 128`, `SEQUENCE_STRIDE = 128`, and `BATCH_SIZE = 64`. X and Y both have shape `[B, T]`, where B is the number of sequences (up to 64) and T is the number of positions per sequence (128). `embed(X)` returns `[B, T, C]`, where C is `EMBEDDING_DIM = 32`, or 32 values per position. A full batch goes from `[64, 128]` to `[64, 128, 32]`. The last batch can have fewer rows.
 
-### Två uppslag, en summa
+### Two lookups, one sum
 
-`Model.__init__()` skapar `token_embedding_layer` med en rad per token-ID och `position_embedding_layers` med en rad per position (128 som standard). ID:t väljer en rad i den första tabellen. Positionen inom sekvensen väljer en rad i den andra. Positionerna börjar om på 0 för varje sekvens.
+`Model.__init__()` creates `token_embedding_layer` with one row per token ID and `position_embedding_layers` with one row per position (128 by default). The token ID selects a row in the first table. The position within the sequence selects a row in the second. Positions start at 0 in each sequence.
 
-Med två värden per rad som räkneexempel kan token-ID 0 välja teckenvektorn `[1.0, 2.0]` och position 1 välja positionsvektorn `[0.5, -1.0]`. `embed()` adderar dem elementvis till `[1.5, 1.0]`. ID:t är heltalsindexet. De två tabellraderna innehåller träningsbara vikter. Summan är det beräknade resultatet för just det tecknet på den positionen.
+In a two-value example, token ID 0 can select the character vector `[1.0, 2.0]` and position 1 can select the position vector `[0.5, -1.0]`. `embed()` adds them elementwise to get `[1.5, 1.0]`. The ID is an integer index. The two table rows hold trainable weights. The sum is the computed result for that character at that position.
 
-När träning finns kommer en prediktionsdel att ge logits för nästa token, och en loss som cross-entropy mäter felet mot Y. Backpropagation räknar ut hur varje använd vikt påverkar loss. Eftersom `embed()` adderar vektorerna går gradienten från summan tillbaka till båda tabellraderna. Med enkel gradientnedstigning drar optimeraren bort gradienten multiplicerad med inlärningstakten. En positiv gradient sänker vikten eftersom en höjning lokalt skulle höja loss. En negativ gradient höjer vikten. I dag beräknar `main.py` bara embeddings, lämnar Y oanvänt och gör inga viktuppdateringar.
+Once training exists, a prediction layer will produce logits for the next token, and a loss such as cross-entropy will measure prediction error against Y. Backpropagation computes how each weight used in the prediction affects the loss. Because `embed()` adds the vectors, the gradient from the sum flows back to both table rows. With basic gradient descent, the optimizer subtracts the gradient multiplied by the learning rate. A positive gradient decreases the weight because a small increase would raise the loss. A negative gradient increases the weight. Today, `main.py` computes embeddings only. It leaves Y unused and performs no weight updates.
 
-## 3. Var jag slutade och vad jag gör härnäst
+## 3. Where I left off and what to do next
 
-- **Implementerat** är teckenvokabulär, förbehandling, X/Y-batchar och summan av token- och positions-embeddings.
-- **Stubbar** är `Model.self_attention()`, som skapar lokala Q/K/V-lager från 32 till `HEAD_DIM = 16` utan att använda dem, samt `Model.train()`, som innehåller `pass`. [generate.py](src/generate.py) innehåller en plan för textgenerering.
-- **Kvar** är attention-beräkningen, ett prediktionslager som ger logits för vokabulären, loss, optimerare, tränings- och valideringsloop samt textgenerering. `Model` saknar också `torch.nn.Module` som basklass, så modellens parametrar är ännu inte automatiskt registrerade på modellnivå.
+- **Implemented** are the character vocabulary, preprocessing, X/Y batching, and the sum of token and position embeddings.
+- **Stubs** include `Model.self_attention()`, which creates local Q/K/V layers from 32 features to `HEAD_DIM = 16` without applying them, and `Model.train()`, which contains `pass`. The plan for text generation lives in [generate.py](src/generate.py).
+- **Still to build** are the attention computation, a prediction layer that outputs vocabulary logits, the loss, an optimizer, training and validation loops, and text generation. `Model` is a plain Python class, so its parameters are not yet automatically registered through `torch.nn.Module`.
 
-I self-attention projiceras samma embedding till **Q** (query, vad positionen söker), **K** (key, vad varje position matchar mot) och **V** (value, vad positionen bidrar med). Jämför varje query med varje key för att få poäng. Den kausala masken spärrar framtida positioner före softmax, så att modellen bara kan väga ihop values från den egna och tidigare positioner. Första steget är att spara projektionslagren på modellen och använda dem på en batch. [GitHub-issue #5 om self-attention](https://github.com/jungwonenjoyericl/small-language-model/issues/5)
+Self-attention projects the same embedding into **Q** (query, what a position is looking for), **K** (key, what each position can match), and **V** (value, what each position contributes). Comparing each query with each key produces scores. The causal mask blocks future positions before softmax, so a position can take a weighted sum only of its own value and earlier values. The first step is to store the projection layers on the model and apply them to a batch. [GitHub issue #5 on self-attention](https://github.com/jungwonenjoyericl/small-language-model/issues/5)
 
-### Första testet vid omstart
+### First test when picking this back up
 
-Kör från repots rot med beroendena installerade. Samma ID på två positioner ska få samma teckenvektor, men olika summor när positionsvektorerna skiljer sig.
+Run this from the repository root with the dependencies installed. The same token ID at two positions should use the same token vector and produce different sums when the position vectors differ.
 
 ```bash
 PYTHONPATH=src python - <<'PY'
