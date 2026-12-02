@@ -8,11 +8,21 @@ From the repository root, create a Python virtual environment and install the de
 
 **Linux and macOS (Bash or Zsh)**
 
+On Arch Linux, if Python is missing, install it while updating the system:
+
+```bash
+sudo pacman -Syu python
+```
+
+Once Python is available, set up the project environment:
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
+
+See the [ArchWiki virtual environment guide](https://wiki.archlinux.org/title/Python/Virtual_environment) for more details on Arch Linux.
 
 **Windows (PowerShell)**
 
