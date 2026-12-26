@@ -169,6 +169,9 @@ class Model():
         # TODO: Divide scores by sqrt(head_dim), mask future positions, apply
         # softmax over key positions, and use the weights to combine values.
 
+        # TODO: Compute scores for all heads in parallel. For now, the three
+        # projections above produce queries, keys, and values for one head.
+
     def generate_qkv(self, X : torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Project the same input embeddings into queries, keys, and values.
 
