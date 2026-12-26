@@ -2,16 +2,15 @@
 
 from collections.abc import Iterator
 import torch
+import math
 
 from config import EMBEDDING_DIM, SEQUENCE_LENGTH, N_HEADS, BATCH_SIZE
 
-class Model():
-    """Combine learned token and position vectors, with attention under construction.
+class Model(torch.nn.Module):
+    """Combine token and position embeddings and score one attention head.
 
-    self_attention computes raw query-key scores for one attention head.
-    Prediction layers and training are not implemented yet. This class does not
-    currently inherit from torch.nn.Module, so it does not provide standard
-    model-level parameter registration, device transfer, or state_dict methods.
+    self_attention computes scaled query-key scores. The causal mask can be
+    applied separately before softmax. Prediction and training are still pending.
     """
 
     def __init__(self, vocab_size : int,
@@ -20,7 +19,7 @@ class Model():
                  n_heads : int = N_HEADS,
                  batch_size : int = BATCH_SIZE,
                  ):
-        """Create embedding tables and the projections for one attention head.
+        """Create the embedding tables, causal mask, and projections for one head.
 
         Args:
             vocab_size: Number of distinct tokens, with IDs from 0 to vocab_size - 1.
@@ -31,8 +30,14 @@ class Model():
             batch_size: Reserved for batching. The input determines the actual
                 batch size, so the final batch can be smaller.
         """
+        super().__init__()
+        self.sequence_length = sequence_length
         self.embedding_dim = embedding_dim
         self.head_dim = embedding_dim // n_heads
+
+        # Register the fixed mask once so it moves with the model and appears
+        # in state_dict() without becoming a trainable parameter.
+        self.register_buffer("causal_mask", self.create_causal_mask())
 
         # Each token ID selects a row in [vocab_size, embedding_dim]. Create the
         # layer once so repeated lookups reuse the same trainable weights.
@@ -148,7 +153,7 @@ class Model():
         return torch.stack(embedded_rows)
 
     def self_attention(self, X : torch.Tensor) -> None:
-        """Compute raw attention scores between positions in each sequence.
+        """Compute scaled scores for one head before causal masking.
 
         Args:
             X: Token and position embeddings [batch_size, input_length, embedding_dim].
@@ -158,16 +163,11 @@ class Model():
         """
         query, key, value = self.generate_qkv(X)
 
-        # mT transposes each key matrix separately, preserving the batch axis.
-        # Shape: [batch_size, input_length, head_dim] -> [batch_size, head_dim, input_length].
-        key_transpose : torch.Tensor = key.mT
+        # Each query gets one score per key in the same sequence.
+        scaled_attention_scores : torch.Tensor = self.compute_scaled_attention_scores(query, key)
 
-        # Shape: [batch_size, input_length, input_length]. Entry [b, i, j] is
-        # the dot product of query i and key j in sequence b.
-        attention_scores : torch.Tensor = query @ key_transpose
-
-        # TODO: Divide scores by sqrt(head_dim), mask future positions, apply
-        # softmax over key positions, and use the weights to combine values.
+        # TODO: Apply the causal mask, normalize over keys with softmax,
+        # and use the resulting weights to combine the value vectors.
 
         # TODO: Compute scores for all heads in parallel. For now, the three
         # projections above produce queries, keys, and values for one head.
@@ -190,12 +190,64 @@ class Model():
         V = self.value(X)
         return Q, K, V
 
-    # Reserved for future training work; no optimization is implemented yet.
-    def train(self):
-        """Placeholder; no loss calculation or weight updates are performed.
+    def compute_scaled_attention_scores(self, Q : torch.Tensor, K : torch.Tensor) -> torch.Tensor:
+        """Compute scaled attention scores between positions in each sequence.
 
-        If Model later inherits from torch.nn.Module, preserve its train(mode)
-        method for switching training/evaluation behavior and keep the actual
-        optimization loop separate.
+        Args:
+            Q: Queries [batch_size, input_length, head_dim].
+            K: Keys [batch_size, input_length, head_dim].
+
+        Returns:
+            Scaled attention scores [batch_size, input_length, input_length].
         """
-        pass
+
+        # K.mT swaps the position and feature axes for each sequence.
+        # Entry [b, i, j] pairs query i with key j in batch row b.
+        key_transpose : torch.Tensor = K.mT
+        attention_scores : torch.Tensor = Q @ key_transpose
+
+        # Dot products tend to grow with head width. Scaling by 1 / sqrt(head_dim)
+        # helps keep softmax from concentrating too much weight on one key.
+        scaled_factor : float = 1 / math.sqrt(self.head_dim)
+        scaled_attention_scores : torch.Tensor = attention_scores * scaled_factor
+
+        return scaled_attention_scores
+
+    def create_causal_mask(self) -> torch.Tensor:
+        """Create a mask to prevent attention to future positions.
+
+        Returns:
+            A boolean tensor [sequence_length, sequence_length] where True
+            indicates that the query position can attend to the key position.
+            The upper triangle is False, so each position can only attend to
+            itself and earlier positions.
+        """
+
+        mask : torch.Tensor = torch.ones(self.sequence_length, self.sequence_length, dtype=torch.bool)
+        # Keep the diagonal so each position can attend to itself.
+        mask : torch.Tensor = torch.tril(input=mask)
+
+        return mask
+
+    def apply_causal_mask(self, attention_scores : torch.Tensor) -> torch.Tensor:
+        """Block future keys before normalizing the scores with softmax.
+
+        Args:
+            attention_scores: Scores [batch_size, input_length, input_length].
+
+        Returns:
+            Masked scores [batch_size, input_length, input_length] where
+            each key later than the query has score -inf.
+        """
+
+        # Shorter inputs use the top-left part of the stored mask. The same
+        # [T, T] slice broadcasts across all sequences in the batch.
+        T = attention_scores.shape[-1]
+        mask : torch.Tensor = self.causal_mask[:T, :T]
+
+        # masked_fill replaces True entries, so invert the allowed positions.
+        # After softmax, each blocked key will have zero weight.
+        mask : torch.Tensor = ~mask
+        masked_attention_scores : torch.Tensor = attention_scores.masked_fill(mask=mask, value=float('-inf'))
+
+        return masked_attention_scores
