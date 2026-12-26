@@ -3,12 +3,12 @@
 from collections.abc import Iterator
 import torch
 
-from config import EMBEDDING_DIM, SEQUENCE_LENGTH, N_HEADS
+from config import EMBEDDING_DIM, SEQUENCE_LENGTH, N_HEADS, BATCH_SIZE
 
 class Model():
     """Combine learned token and position vectors, with attention under construction.
 
-    self_attention currently creates projection layers but performs no attention.
+    self_attention computes raw query-key scores for one attention head.
     Prediction layers and training are not implemented yet. This class does not
     currently inherit from torch.nn.Module, so it does not provide standard
     model-level parameter registration, device transfer, or state_dict methods.
@@ -18,15 +18,18 @@ class Model():
                  sequence_length : int = SEQUENCE_LENGTH,
                  embedding_dim : int = EMBEDDING_DIM,
                  n_heads : int = N_HEADS,
+                 batch_size : int = BATCH_SIZE,
                  ):
-        """Create embedding tables and store dimensions for attention projections.
+        """Create embedding tables and the projections for one attention head.
 
         Args:
             vocab_size: Number of distinct tokens, with IDs from 0 to vocab_size - 1.
             sequence_length: Position-table capacity. Input sequences must not
                 exceed this length; positions range from 0 to sequence_length - 1.
             embedding_dim: Shared vector width for token and position embeddings.
-            n_heads: Number of attention heads.
+            n_heads: Number of heads used to calculate the width of one head.
+            batch_size: Reserved for batching. The input determines the actual
+                batch size, so the final batch can be smaller.
         """
         self.embedding_dim = embedding_dim
         self.head_dim = embedding_dim // n_heads
@@ -43,6 +46,28 @@ class Model():
         self.position_embedding_layers = torch.nn.Embedding(
             num_embeddings=sequence_length,
             embedding_dim=embedding_dim,
+        )
+
+        # Create each projection once so all batches reuse its learned weights.
+        # Each layer maps embedding_dim features to head_dim features, with
+        # separate weights for queries, keys, and values.
+        # TODO: Experiment with adding a bias to each projection.
+        self.query = torch.nn.Linear(
+            in_features=embedding_dim,
+            out_features=self.head_dim,
+            bias=False,
+        )
+
+        self.key = torch.nn.Linear(
+            in_features=embedding_dim,
+            out_features=self.head_dim,
+            bias=False,
+        )
+
+        self.value = torch.nn.Linear(
+            in_features=embedding_dim,
+            out_features=self.head_dim,
+            bias=False,
         )
 
     def embed_tokens(self, token_id : torch.Tensor) -> torch.Tensor:
@@ -122,30 +147,45 @@ class Model():
         # Add the batch dimension: [batch_size, input_length, embedding_dim].
         return torch.stack(embedded_rows)
 
-    def self_attention(self):
-        """Create local key, query, and value projection layers as a placeholder.
+    def self_attention(self, X : torch.Tensor) -> None:
+        """Compute raw attention scores between positions in each sequence.
 
-        Each layer maps embedding_dim features to head_dim features without a
-        bias. Applied to embeddings [batch_size, input_length, embedding_dim],
-        it would produce [batch_size, input_length, head_dim].
+        Args:
+            X: Token and position embeddings [batch_size, input_length, embedding_dim].
 
         Returns:
-            None. No input is accepted, projections are not applied, and no
-            attention scores or weighted values are computed yet.
-
-        These layers are initialized anew on every call and are not retained on
-        the model. main.py currently calls embed only, not this method.
+            None. Scores stay local until the weighted sum of values is implemented.
         """
-        # TODO: Create and retain these layers during model initialization so
-        # repeated attention calls reuse the same trainable projection weights.
-        # These variables are layers, not the projected key/query/value tensors.
-        key = torch.nn.Linear(self.embedding_dim, self.head_dim, bias=False)
-        query = torch.nn.Linear(self.embedding_dim, self.head_dim, bias=False)
-        value = torch.nn.Linear(self.embedding_dim, self.head_dim, bias=False)
+        query, key, value = self.generate_qkv(X)
 
-        # TODO: Project embeddings, compute scaled query-key scores, apply a
-        # causal mask, normalize over key positions, and combine value vectors.
+        # Swap the position and feature axes while keeping each batch row intact.
+        # Shape: [batch_size, input_length, head_dim] -> [batch_size, head_dim, input_length].
+        key_transpose : torch.Tensor = key.transpose(dim0=self.head_dim, dim1=self.embedding_dim)
 
+        # Shape: [batch_size, input_length, input_length]. Entry [b, i, j] is
+        # the dot product of query i and key j in sequence b.
+        attention_scores : torch.Tensor = query @ key_transpose
+
+        # TODO: Divide scores by sqrt(head_dim), mask future positions, apply
+        # softmax over key positions, and use the weights to combine values.
+
+    def generate_qkv(self, X : torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Project the same input embeddings into queries, keys, and values.
+
+        Args:
+            X: Floating-point embeddings [batch_size, input_length, embedding_dim].
+
+        Returns:
+            Three tensors (Q, K, V), each [batch_size, input_length, head_dim].
+            Queries and keys determine how strongly positions match. Values
+            carry the information each position can contribute.
+        """
+        # Linear stores weights as [head_dim, embedding_dim]. With no bias,
+        # self.query(X) computes X @ self.query.weight.T for every position.
+        Q = self.Query(X)
+        K = self.Key(X)
+        V = self.Value(X)
+        return Q, K, V
 
     # Reserved for future training work; no optimization is implemented yet.
     def train(self):
