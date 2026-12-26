@@ -160,7 +160,7 @@ class Model():
 
         # Swap the position and feature axes while keeping each batch row intact.
         # Shape: [batch_size, input_length, head_dim] -> [batch_size, head_dim, input_length].
-        key_transpose : torch.Tensor = key.transpose(dim0=self.head_dim, dim1=self.embedding_dim)
+        key_transpose : torch.Tensor = key.transpose(dim0=-2, dim1=-1)
 
         # Shape: [batch_size, input_length, input_length]. Entry [b, i, j] is
         # the dot product of query i and key j in sequence b.
@@ -182,9 +182,9 @@ class Model():
         """
         # Linear stores weights as [head_dim, embedding_dim]. With no bias,
         # self.query(X) computes X @ self.query.weight.T for every position.
-        Q = self.Query(X)
-        K = self.Key(X)
-        V = self.Value(X)
+        Q = self.query(X)
+        K = self.key(X)
+        V = self.value(X)
         return Q, K, V
 
     # Reserved for future training work; no optimization is implemented yet.
