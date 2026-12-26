@@ -33,11 +33,9 @@ EMBEDDING_DIM : int
     Positive vector width shared by token and position embeddings. Matching
     widths allow their vectors to be added without changing the output shape.
 
-HEAD_DIM : int
-    Positive output width of each key, query, and value projection for the
-    attention prototype. This is the number of features per head, not the number
-    of heads. With Linear(EMBEDDING_DIM, HEAD_DIM), it can differ from the embedding
-    width. Attention computation is not yet implemented or used by main.py.
+N_HEADS : int
+    Number of attention heads used to calculate the width of one head as
+    EMBEDDING_DIM // N_HEADS. The prototype computes scores for one head.
 """
 
 import numpy as np
@@ -51,5 +49,5 @@ TOKEN_STORAGE_DTYPE = np.int64
 BATCH_SIZE : int = 64
 SEQUENCE_LENGTH : int = 128
 EMBEDDING_DIM : int = 32
-N_HEADS : int = 16
+N_HEADS : int = 2
 
