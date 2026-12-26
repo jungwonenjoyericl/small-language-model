@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 import torch
 
-from config import EMBEDDING_DIM, SEQUENCE_LENGTH, HEAD_DIM
+from config import EMBEDDING_DIM, SEQUENCE_LENGTH, N_HEADS
 
 class Model():
     """Combine learned token and position vectors, with attention under construction.
@@ -17,7 +17,7 @@ class Model():
     def __init__(self, vocab_size : int,
                  sequence_length : int = SEQUENCE_LENGTH,
                  embedding_dim : int = EMBEDDING_DIM,
-                 head_dim : int = HEAD_DIM,
+                 n_heads : int = N_HEADS,
                  ):
         """Create embedding tables and store dimensions for attention projections.
 
@@ -26,11 +26,10 @@ class Model():
             sequence_length: Position-table capacity. Input sequences must not
                 exceed this length; positions range from 0 to sequence_length - 1.
             embedding_dim: Shared vector width for token and position embeddings.
-            head_dim: Positive output width of each key, query, and value
-                projection in the attention prototype; not a number of heads.
+            n_heads: Number of attention heads.
         """
         self.embedding_dim = embedding_dim
-        self.head_dim = head_dim
+        self.head_dim = embedding_dim // n_heads
 
         # Each token ID selects a row in [vocab_size, embedding_dim]. Create the
         # layer once so repeated lookups reuse the same trainable weights.

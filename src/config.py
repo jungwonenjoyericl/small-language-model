@@ -51,5 +51,5 @@ TOKEN_STORAGE_DTYPE = np.int64
 BATCH_SIZE : int = 64
 SEQUENCE_LENGTH : int = 128
 EMBEDDING_DIM : int = 32
-HEAD_DIM : int = 16
+N_HEADS : int = 16
 
