@@ -1,0 +1,4 @@
+# Pin the direct dependencies for the Linux CPU image only.
+torch==2.16.0+cpu
+numpy==2.5.5
+datasets==5.2.0

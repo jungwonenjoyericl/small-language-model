@@ -1,0 +1,12 @@
+services:
+  model:
+    build: .
+    network_mode: none
+    volumes:
+      - ./data/raw:/app/data/raw:ro
+      - processed:/app/data/processed
+      - checkpoints:/app/checkpoints
+
+volumes:
+  processed:
+  checkpoints:
