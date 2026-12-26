@@ -158,9 +158,9 @@ class Model():
         """
         query, key, value = self.generate_qkv(X)
 
-        # Swap the position and feature axes while keeping each batch row intact.
+        # mT transposes each key matrix separately, preserving the batch axis.
         # Shape: [batch_size, input_length, head_dim] -> [batch_size, head_dim, input_length].
-        key_transpose : torch.Tensor = key.transpose(dim0=-2, dim1=-1)
+        key_transpose : torch.Tensor = key.mT
 
         # Shape: [batch_size, input_length, input_length]. Entry [b, i, j] is
         # the dot product of query i and key j in sequence b.
