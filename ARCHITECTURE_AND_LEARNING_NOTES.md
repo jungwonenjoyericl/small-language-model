@@ -16,7 +16,8 @@ TinyShakespeare.txt
 | [main.py](src/main.py) | Selects TinyShakespeare, runs preprocessing, and calls `Model.embed()` for each training batch. |
 | [tokenizer.py](src/tokenizer.py) | Collects characters, builds the vocabulary, and converts between text and token IDs. |
 | [data_loader.py](src/data_loader.py) | Reads text in chunks, writes both splits, and builds batches with the next character as the target. |
-| [model.py](src/model.py) | Creates the embedding tables and adds vectors looked up from them. It also contains stubs for attention and training. |
+| [model.py](src/model.py) | Combines token and position embeddings, computes scaled attention scores, and provides a causal mask. |
+| [train.py](src/train.py) | Reserves a separate function for the future training loop. |
 | [config.py](src/config.py) | Holds defaults for preprocessing, batching, and model dimensions. |
 
 ## 2. How the current code works
@@ -52,11 +53,15 @@ Once training exists, a prediction layer will produce logits for the next token,
 
 ## 3. Where I left off and what to do next
 
-- **Implemented** are the character vocabulary, preprocessing, X/Y batching, and the sum of token and position embeddings.
-- **Stubs** include `Model.self_attention()`, which creates local Q/K/V layers from 32 features to `HEAD_DIM = 16` without applying them, and `Model.train()`, which contains `pass`. The plan for text generation lives in [generate.py](src/generate.py).
-- **Still to build** are the attention computation, a prediction layer that outputs vocabulary logits, the loss, an optimizer, training and validation loops, and text generation. `Model` is a plain Python class, so its parameters are not yet automatically registered through `torch.nn.Module`.
+The pipeline builds a character vocabulary, prepares next-token batches, and adds token and position embeddings. The model now inherits from `torch.nn.Module`, which registers the embedding and projection weights. PyTorch’s `model.train()` switches the model to training mode. The optimization loop has its own placeholder in [train.py](src/train.py).
 
-Self-attention projects the same embedding into **Q** (query, what a position is looking for), **K** (key, what each position can match), and **V** (value, what each position contributes). Comparing each query with each key produces scores. The causal mask blocks future positions before softmax, so a position can take a weighted sum only of its own value and earlier values. The first step is to store the projection layers on the model and apply them to a batch. [GitHub issue #5 on self-attention](https://github.com/jungwonenjoyericl/small-language-model/issues/5)
+For one attention head, `generate_qkv()` projects each embedding into a query, key, and value. With the default settings, each projection maps 32 features to 16. `compute_scaled_attention_scores()` compares every query with every key in the same sequence and divides the dot products by the square root of the head width.
+
+The causal mask is a reusable boolean buffer. For example, query 1 can attend to keys 0 and 1. Calling `apply_causal_mask()` sets its scores for keys 2 and later to negative infinity, so those keys receive zero weight after softmax.
+
+**Next steps** are to call the mask helper inside `self_attention()`, apply softmax over keys, and combine the value vectors. The method currently stops at scaled scores and returns `None`. Parallel heads, vocabulary predictions, loss calculation, optimization, validation, and [text generation](src/generate.py) are still pending.
+
+[GitHub issue #5 on self-attention](https://github.com/jungwonenjoyericl/small-language-model/issues/5)
 
 ### First test when picking this back up
 
