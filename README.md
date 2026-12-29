@@ -4,7 +4,9 @@ A Python and PyTorch learning project for building a character-level language mo
 
 ## Quick start
 
-From the repository root, create a Python virtual environment and install the dependencies. Python 3.12 was used to verify the example below.
+For a containerized CPU run, skip the virtual environment and use [Docker Compose](#run-with-docker-compose).
+
+For a native run, start from the repository root. Create a Python virtual environment and install the dependencies. Python 3.12 was used to verify the example below.
 
 **Linux and macOS (Bash or Zsh)**
 
@@ -41,6 +43,31 @@ python src/main.py
 ```
 
 The example runs on CPU using the included [TinyShakespeare text](data/raw/TinyShakespeare.txt). Expect a quiet exit on success. Each run rewrites `data/processed/TinyShakespeare_train.npy` and `data/processed/TinyShakespeare_val.npy`, then computes and discards embeddings for each training batch.
+
+### Run with Docker Compose
+
+With Docker and the Compose plugin running, use the repository root as the working directory.
+
+```bash
+docker compose run --build --rm model
+```
+
+The first build downloads Python 3.12 and the CPU dependencies. The command runs the same `src/main.py` example as the native setup. It exits quietly after computing embeddings. Run it again after editing `src/` so Docker picks up your changes.
+
+Compose mounts `data/raw/` read-only and runs the example without network access. The container runs as the `model` user. Two named volumes persist after the container exits.
+
+| Volume | Container path | Contents |
+| --- | --- | --- |
+| `processed` | `/app/data/processed` | Training and validation arrays. Each run replaces the volume’s copies and leaves the repository’s `.npy` files untouched. |
+| `checkpoints` | `/app/checkpoints` | Reserved for future training. The current example writes no checkpoints. |
+
+Check the saved arrays from a fresh container.
+
+```bash
+docker compose run --rm model ls -lh data/processed
+```
+
+The image uses [requirements.txt](requirements.txt) with [Docker-only version constraints](docker-constraints.txt) for the direct dependencies. For the optional TinyStories download, use the [native setup](#optional-dataset).
 
 ## How it works
 

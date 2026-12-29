@@ -1,0 +1,7 @@
+# Only send the dependency files and Python source to the builder.
+*
+!requirements.txt
+!docker-constraints.txt
+!src/
+src/*
+!src/*.py
