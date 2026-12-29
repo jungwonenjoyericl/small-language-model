@@ -57,9 +57,11 @@ The pipeline builds a character vocabulary, prepares next-token batches, and add
 
 For one attention head, `generate_qkv()` projects each embedding into a query, key, and value. With the default settings, each projection maps 32 features to 16. `compute_scaled_attention_scores()` compares every query with every key in the same sequence and divides the dot products by the square root of the head width.
 
-The causal mask is a reusable boolean buffer. For example, query 1 can attend to keys 0 and 1. Calling `apply_causal_mask()` sets its scores for keys 2 and later to negative infinity, so those keys receive zero weight after softmax.
+Inside `self_attention()`, the causal mask blocks future keys before softmax. For example, query 1 can attend to keys 0 and 1. If its masked scores are `[2, 3, -inf]`, subtracting the row maximum gives `[-1, 0, -inf]`. The largest exponential is now 1. Dividing each exponential by their sum gives weights of about `[0.269, 0.731, 0]`.
 
-**Next steps** are to call the mask helper inside `self_attention()`, apply softmax over keys, and combine the value vectors. The method currently stops at scaled scores and returns `None`. Parallel heads, vocabulary predictions, loss calculation, optimization, validation, and [text generation](src/generate.py) are still pending.
+The manual `softmax()` builds a new row for each query. Writing into a row obtained by iterating over a tensor can trigger an autograd error because the row shares storage with the original scores. Stacking the normalized rows restores the query axis. Stacking the sequences restores the batch axis, giving weights of shape `[batch_size, input_length, input_length]` with gradients preserved.
+
+**Next step** is to use the attention weights to combine the value vectors. For now, `self_attention()` keeps the weights local and returns `None`. Parallel heads, vocabulary predictions, loss calculation, optimization, validation, and [text generation](src/generate.py) are still pending.
 
 [GitHub issue #5 on self-attention](https://github.com/jungwonenjoyericl/small-language-model/issues/5)
 
