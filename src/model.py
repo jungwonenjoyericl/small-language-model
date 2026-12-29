@@ -9,8 +9,8 @@ from config import EMBEDDING_DIM, SEQUENCE_LENGTH, N_HEADS, BATCH_SIZE
 class Model(torch.nn.Module):
     """Combine token and position embeddings and score one attention head.
 
-    self_attention computes scaled query-key scores. The causal mask can be
-    applied separately before softmax. Prediction and training are still pending.
+    self_attention masks future keys and normalizes scaled scores into weights.
+    Combining values, predicting tokens, and training are still pending.
     """
 
     def __init__(self, vocab_size : int,
@@ -153,21 +153,25 @@ class Model(torch.nn.Module):
         return torch.stack(embedded_rows)
 
     def self_attention(self, X : torch.Tensor) -> None:
-        """Compute scaled scores for one head before causal masking.
+        """Compute causal attention weights for one head.
 
         Args:
             X: Token and position embeddings [batch_size, input_length, embedding_dim].
 
         Returns:
-            None. Scores stay local until the weighted sum of values is implemented.
+            None. The weights stay local until the weighted sum is implemented.
         """
         query, key, value = self.generate_qkv(X)
 
         # Each query gets one score per key in the same sequence.
         scaled_attention_scores : torch.Tensor = self.compute_scaled_attention_scores(query, key)
 
-        # TODO: Apply the causal mask, normalize over keys with softmax,
-        # and use the resulting weights to combine the value vectors.
+        # Mask before softmax so future keys contribute zero to the row sum.
+        masked_attention_scores : torch.Tensor = self.apply_causal_mask(scaled_attention_scores)
+
+        attention_weights : torch.Tensor = self.softmax(masked_attention_scores)
+
+        # TODO: Use the weights to combine the value vectors for each query.
 
         # TODO: Compute scores for all heads in parallel. For now, the three
         # projections above produce queries, keys, and values for one head.
@@ -251,3 +255,45 @@ class Model(torch.nn.Module):
         masked_attention_scores : torch.Tensor = attention_scores.masked_fill(mask=mask, value=float('-inf'))
 
         return masked_attention_scores
+
+    def softmax(self, scores : torch.Tensor) -> torch.Tensor:
+        """Normalize scores over keys for each query in every sequence.
+
+        Args:
+            scores: Floating-point tensor [batch_size, input_length, input_length].
+                Each row needs at least one finite score. The causal mask keeps
+                the diagonal so each query can always attend to itself.
+
+        Returns:
+            Normalized weights [batch_size, input_length, input_length] where
+            each query's weights sum to one across all keys.
+        """
+
+        normalized_sequences : list[torch.Tensor] = []
+
+        # Softmax is applied along the last axis (keys) for every query.
+        for sequence in scores:
+            normalized_queries : list[torch.Tensor] = []
+
+            for query in sequence:
+                # Each row holds one query's scores across all keys. Subtracting
+                # its maximum preserves the ratios and keeps exp at most 1.
+                max_score : torch.Tensor = torch.max(query)
+                sum_exp_scores : torch.Tensor = torch.sum(torch.exp(query - max_score))
+
+                # Divide the whole row by its sum of exponentials. Masked keys
+                # have score -inf, so their weights are exactly zero.
+                exp_score : torch.Tensor = torch.exp(query - max_score)
+                normalized_score : torch.Tensor = exp_score / sum_exp_scores
+
+                # Save a new row. Writing into the view returned by iteration
+                # would interfere with autograd.
+                normalized_queries.append(normalized_score)
+
+            # Stack rows to restore [input_length, input_length] for one sequence.
+            normalized_queries : torch.Tensor = torch.stack(normalized_queries)
+            normalized_sequences.append(normalized_queries)
+
+        # Restore the batch axis while keeping each row connected to autograd.
+        normalized_sequences : torch.Tensor = torch.stack(normalized_sequences)
+        return normalized_sequences
